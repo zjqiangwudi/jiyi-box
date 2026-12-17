@@ -1,0 +1,60 @@
+services:
+  # 强力 BT 下载引擎（C++ libtorrent 内核：MSE 协议加密 + 全功能 uTP + IPv6 + 24h 挂机）
+  # 若你的飞牛OS 应用中心已经单独装了 qBittorrent，可注释掉此服务并在 .env 里把 QBIT_URL 指向已有实例。
+  qbittorrent:
+    image: linuxserver/qbittorrent:latest
+    container_name: jiyi-box-qbittorrent
+    restart: unless-stopped
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "Asia/Shanghai"
+      WEBUI_PORT: "8085"
+      TORRENTING_PORT: "${QBIT_BT_PORT:-51413}"
+    volumes:
+      - "${JIYI_BOX_DATA_PATH:-./data}/qbit_config:/config"
+      - "${JIYI_BOX_DATA_PATH:-./data}/downloads:/downloads"
+      - "./qbittorrent-init:/custom-cont-init.d:ro"
+    ports:
+      # 默认仅绑定宿主机回环，避免局域网/公网直接暴露 qBittorrent WebUI；
+      # 如需局域网浏览器访问，请在 .env 中设置 QBIT_WEBUI_BIND=0.0.0.0 并及时修改默认密码。
+      - "${QBIT_WEBUI_BIND:-127.0.0.1}:${QBIT_WEBUI_PORT:-8085}:8085"
+      - "${QBIT_BT_PORT:-51413}:51413"
+      - "${QBIT_BT_PORT:-51413}:51413/udp"
+
+  # 迹忆磁匣 NAS 服务端（对外默认 8790 端口，联动《迹忆》账号 + 管理 NAS 文件/上传/在线播放）
+  jiyi-box-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        USE_CN_MIRROR: "${USE_CN_MIRROR:-1}"
+    image: jiyi-box-server:latest
+    container_name: jiyi-box-server
+    restart: unless-stopped
+    depends_on:
+      - qbittorrent
+    ports:
+      - "${JIYI_BOX_PORT:-8790}:8790"
+    volumes:
+      - "${JIYI_BOX_DATA_PATH:-./data}:/data"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      JIYI_BOX_HOST: "0.0.0.0"
+      JIYI_BOX_PORT: "8790"
+      JIYI_BOX_DATA_DIR: "/data"
+      # 绑定你的《迹忆》主服务地址以共享同一套账号体系（如 http://192.168.31.98:8788）
+      JIYI_AUTH_URL: "${JIYI_AUTH_URL:-http://192.168.31.98:8788}"
+      # 对接 qBittorrent 强力内核（留空则自动回退为内置 Rust librqbit 引擎）
+      QBIT_URL: "${QBIT_URL:-http://qbittorrent:8085}"
+      QBIT_USERNAME: "${QBIT_USERNAME:-admin}"
+      QBIT_PASSWORD: "${QBIT_PASSWORD:-jiyibox123}"
+      QBIT_DOWNLOAD_PATH: "${QBIT_DOWNLOAD_PATH:-/downloads}"
+      # 可选：自定义独立备用令牌（留空则自动生成于 /data/access_token.txt）
+      JIYI_BOX_TOKEN: "${JIYI_BOX_TOKEN:-}"
+      # 是否信任反向代理的 X-Forwarded-For / X-Real-IP 请求头（仅在挂接可信反代如 Nginx/Cloudflare 时设为 1）
+      JIYI_BOX_TRUST_PROXY_HEADERS: "${JIYI_BOX_TRUST_PROXY_HEADERS:-0}"
+      # 未完成分片上传会话与孤儿 .part 文件的过期清理时间（秒，默认 86400 = 24 小时）
+      JIYI_BOX_UPLOAD_TTL_SECS: "${JIYI_BOX_UPLOAD_TTL_SECS:-86400}"
+      TZ: "Asia/Shanghai"

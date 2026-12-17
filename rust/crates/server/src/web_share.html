@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>迹忆磁匣 · 分享查看</title>
+<style>
+  :root {
+    --brand: #2E5B45;
+    --brand-soft: #E8F0EC;
+    --brand-dark: #214433;
+    --bg: #F6F7F5;
+    --card: #FFFFFF;
+    --text: #1B2420;
+    --muted: #5F6D66;
+    --border: #E2E7E4;
+    --danger: #C63B3B;
+    --warn: #A8640B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(246, 247, 245, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--brand);
+  }
+  .brand-dot {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--brand);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .container {
+    max-width: 860px;
+    margin: 18px auto 48px;
+    padding: 0 16px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    box-shadow: 0 2px 10px rgba(27, 36, 32, 0.03);
+    margin-bottom: 14px;
+  }
+  .title {
+    margin: 0 0 8px;
+    font-size: 20px;
+    font-weight: 700;
+    word-break: break-word;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .pill.warn { background: #FFF4E5; color: var(--warn); }
+  .pill.muted { background: #EEF1EF; color: var(--muted); }
+  .note {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #F4F7F5;
+    color: #2B3932;
+    font-size: 14px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .magnet-bar {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px dashed #B9CEC3;
+    border-radius: 10px;
+    background: #FBFDFC;
+    font-size: 13px;
+  }
+  .magnet-text {
+    flex: 1;
+    min-width: 180px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-decoration: none;
+    transition: opacity .15s, background .15s;
+  }
+  .btn:hover { opacity: .9; }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-soft { background: var(--brand-soft); color: var(--brand); }
+  .btn-outline { background: #fff; color: var(--text); border-color: var(--border); }
+  .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+  .lock-box {
+    max-width: 420px;
+    margin: 40px auto;
+    text-align: center;
+  }
+  .lock-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 12px;
+    border-radius: 16px;
+    background: var(--brand-soft);
+    color: var(--brand);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+  }
+  .input-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  input[type="text"], input[type="password"] {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 15px;
+    outline: none;
+    background: #fff;
+  }
+  input:focus { border-color: var(--brand); }
+  .err { color: var(--danger); font-size: 13px; margin-top: 10px; }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 12px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #FCFDFC;
+  }
+  .file-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name {
+    font-size: 14px;
+    font-weight: 600;
+    word-break: break-all;
+  }
+  .file-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .file-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .preview-panel {
+    margin-bottom: 14px;
+    display: none;
+  }
+  .preview-panel.active { display: block; }
+  .preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .preview-title {
+    font-size: 15px;
+    font-weight: 700;
+    word-break: break-all;
+  }
+  .preview-stage {
+    background: #101513;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+  }
+  .preview-stage video, .preview-stage img {
+    width: 100%;
+    max-height: 70vh;
+    object-fit: contain;
+    display: block;
+  }
+  .preview-stage audio {
+    width: 100%;
+    margin: 28px 18px;
+  }
+  .text-stage {
+    background: #F8FAF9;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    max-height: 62vh;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .hint-bar {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .center-state {
+    text-align: center;
+    padding: 44px 18px;
+    color: var(--muted);
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    background: rgba(27, 36, 32, 0.92);
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+  @media (max-width: 600px) {
+    .file-row { flex-wrap: wrap; }
+    .file-actions { width: 100%; justify-content: flex-end; }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot">匣</span>
+        <span>迹忆磁匣 · 分享空间</span>
+      </div>
+      <span class="pill muted" id="topBadge">加载中</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="root">
+      <div class="card center-state">正在读取分享内容...</div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function() {
+  const parts = location.pathname.replace(/\/+$/, '').split('/');
+  const shareId = decodeURIComponent(parts[parts.length - 1] || '');
+  const root = document.getElementById('root');
+  const topBadge = document.getElementById('topBadge');
+  const toastEl = document.getElementById('toast');
+  const storageKey = 'jiyibox_share_code_' + shareId;
+
+  let currentCode = new URLSearchParams(location.search).get('code') || sessionStorage.getItem(storageKey) || '';
+  let shareData = null;
+  let activeTextState = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(window.__t);
+    window.__t = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function formatBytes(n) {
+    if (!n || n <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = Number(n), i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (i === 0 ? v.toFixed(0) : v.toFixed(v >= 100 ? 0 : 1)) + ' ' + units[i];
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    const pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function mediaKind(item) {
+    const m = (item.mime_type || '').toLowerCase();
+    const n = (item.name || '').toLowerCase();
+    if (m.startsWith('video/') || /\.(mp4|mkv|mov|webm|avi|m4v|ts|flv)$/.test(n)) return 'video';
+    if (m.startsWith('audio/') || /\.(mp3|flac|wav|aac|ogg|m4a|opus)$/.test(n)) return 'audio';
+    if (m.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|bmp|avif)$/.test(n)) return 'image';
+    if (m.startsWith('text/') || /\.(txt|md|srt|ass|vtt|json|log|nfo|xml|csv|yaml|yml|ini)$/.test(n)) return 'text';
+    return 'file';
+  }
+
+  function kindLabel(k) {
+    return { video: '视频', audio: '音频', image: '图片', text: '文本', file: '文件' }[k] || '文件';
+  }
+
+  function itemStreamUrl(itemId, download) {
+    const q = new URLSearchParams();
+    if (currentCode) q.set('code', currentCode);
+    if (download) q.set('download', 'true');
+    const qs = q.toString();
+    return '/api/v1/public/shares/' + encodeURIComponent(shareId) + '/items/' + itemId + '/stream' + (qs ? '?' + qs : '');
+  }
+
+  function itemTextUrl(itemId, offset) {
+    const q = new URLSearchParams();
+    if (currentCode) q.set('code', currentCode);
+    q.set('offset', String(offset || 0));
+    q.set('limit', String(256 * 1024));
+    return '/api/v1/public/shares/' + encodeURIComponent(shareId) + '/items/' + itemId + '/text?' + q.toString();
+  }
+
+  async function loadShare(errMsg) {
+    if (!shareId) {
+      renderError('无效的分享链接');
+      return;
+    }
+    try {
+      const q = currentCode ? ('?code=' + encodeURIComponent(currentCode)) : '';
+      const res = await fetch('/api/v1/public/shares/' + encodeURIComponent(shareId) + q);
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && data.locked) {
+        topBadge.textContent = '需要提取码';
+        renderLocked(data, errMsg || data.error || '');
+        return;
+      }
+      if (!res.ok) {
+        topBadge.textContent = '不可访问';
+        renderError(data.error || ('无法打开分享（HTTP ' + res.status + '）'));
+        return;
+      }
+      if (data.locked) {
+        topBadge.textContent = '需要提取码';
+        renderLocked(data, errMsg || '');
+        return;
+      }
+      if (currentCode) {
+        sessionStorage.setItem(storageKey, currentCode);
+      }
+      shareData = data;
+      document.title = (data.title || '分享') + ' · 迹忆磁匣';
+      topBadge.textContent = data.allow_download ? '可预览与保存' : '仅在线预览';
+      renderShare(data);
+    } catch (e) {
+      topBadge.textContent = '连接失败';
+      renderError('网络异常，无法连接 NAS 服务端：' + e.message);
+    }
+  }
+
+  function renderError(message) {
+    root.innerHTML = '<div class="card center-state"><h3 style="margin:0 0 8px;color:var(--text)">分享暂不可用</h3><div>' + esc(message) + '</div></div>';
+  }
+
+  function renderLocked(info, errMsg) {
+    root.innerHTML = `
+      <div class="card lock-box">
+        <div class="lock-icon">🔒</div>
+        <h2 class="title" style="font-size:18px">${esc(info.title || '私密分享')}</h2>
+        <div style="font-size:13px;color:var(--muted)">由 ${esc(info.owner_name || '好友')} 分享 · 请输入访问提取码</div>
+        <form id="codeForm" class="input-row">
+          <input id="codeInput" type="text" placeholder="请输入提取码" value="${esc(currentCode)}" autocomplete="off" required />
+          <button class="btn btn-primary" type="submit">提取</button>
+        </form>
+        ${errMsg ? `<div class="err">${esc(errMsg)}</div>` : ''}
+      </div>
+    `;
+    const form = document.getElementById('codeForm');
+    const input = document.getElementById('codeInput');
+    input.focus();
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      currentCode = input.value.trim();
+      loadShare('');
+    });
+  }
+
+  function renderShare(data) {
+    const expiryLabel = data.expires_at ? ('有效期至 ' + formatTime(data.expires_at)) : '永久有效';
+    const itemsHtml = (data.items || []).map((item, idx) => {
+      const k = mediaKind(item);
+      const canPreview = k !== 'file';
+      return `
+        <div class="file-row">
+          <div class="file-badge">${kindLabel(k)}</div>
+          <div class="file-info">
+            <div class="file-name">${esc(item.name)}</div>
+            <div class="file-sub">${formatBytes(item.size_bytes)} · ${esc(item.mime_type)}</div>
+          </div>
+          <div class="file-actions">
+            ${canPreview ? `<button class="btn btn-soft btn-sm" data-preview="${idx}">在线预览</button>` : ''}
+            ${data.allow_download ? `<a class="btn btn-primary btn-sm" href="${itemStreamUrl(item.id, true)}" download="${esc(item.name)}">保存</a>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <section class="card">
+        <h1 class="title">${esc(data.title)}</h1>
+        <div class="meta">
+          <span class="pill">分享者：${esc(data.owner_name || '成员')}</span>
+          <span class="pill ${data.allow_download ? '' : 'warn'}">${data.allow_download ? '允许在线预览与保存' : '仅限在线预览'}</span>
+          <span class="pill muted">${expiryLabel}</span>
+          <span class="pill muted">${data.item_count} 个文件 · ${formatBytes(data.total_bytes)}</span>
+        </div>
+        ${data.note ? `<div class="note">${esc(data.note)}</div>` : ''}
+        ${data.source_magnet ? `
+          <div class="magnet-bar">
+            <span class="pill muted">附带原磁力</span>
+            <span class="magnet-text">${esc(data.source_magnet)}</span>
+            <button class="btn btn-outline btn-sm" id="copyMagnetBtn">复制磁力</button>
+          </div>
+        ` : ''}
+      </section>
+
+      <section class="card preview-panel" id="previewPanel">
+        <div class="preview-head">
+          <div class="preview-title" id="previewTitle"></div>
+          <button class="btn btn-outline btn-sm" id="closePreviewBtn">关闭预览</button>
+        </div>
+        <div id="previewBody"></div>
+        <div class="hint-bar" id="previewHint"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <span>文件清单（${(data.items || []).length}）</span>
+          <span>点击即可在线播放或查看</span>
+        </div>
+        <div class="file-list">${itemsHtml || '<div class="center-state">暂无文件</div>'}</div>
+      </section>
+    `;
+
+    const copyBtn = document.getElementById('copyMagnetBtn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(data.source_magnet);
+          showToast('已复制磁力链接');
+        } catch {
+          showToast('复制失败，请手动长按复制');
+        }
+      });
+    }
+
+    document.getElementById('closePreviewBtn').addEventListener('click', closePreview);
+    root.querySelectorAll('[data-preview]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-preview'));
+        openPreview(idx);
+      });
+    });
+
+    // Auto-open preview when there is a single previewable item
+    if ((data.items || []).length === 1 && mediaKind(data.items[0]) !== 'file') {
+      openPreview(0);
+    }
+  }
+
+  function closePreview() {
+    const panel = document.getElementById('previewPanel');
+    const body = document.getElementById('previewBody');
+    if (panel) panel.classList.remove('active');
+    if (body) body.innerHTML = '';
+    activeTextState = null;
+  }
+
+  async function openPreview(index) {
+    const item = shareData.items[index];
+    if (!item) return;
+    const kind = mediaKind(item);
+    const panel = document.getElementById('previewPanel');
+    const titleEl = document.getElementById('previewTitle');
+    const bodyEl = document.getElementById('previewBody');
+    const hintEl = document.getElementById('previewHint');
+
+    panel.classList.add('active');
+    titleEl.textContent = item.name;
+    hintEl.innerHTML = '';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const url = itemStreamUrl(item.id, false);
+    if (kind === 'video') {
+      bodyEl.innerHTML = `<div class="preview-stage"><video controls playsinline preload="metadata" src="${url}"></video></div>`;
+      hintEl.innerHTML = `<span>支持拖动进度条在线播放；若浏览器不支持 MKV/HEVC 编码，${shareData.allow_download ? '可点击「保存」或' : ''}使用《迹忆磁匣》App 原生流畅播放。</span>`;
+    } else if (kind === 'audio') {
+      bodyEl.innerHTML = `<div class="preview-stage"><audio controls preload="metadata" src="${url}"></audio></div>`;
+      hintEl.innerHTML = `<span>${formatBytes(item.size_bytes)} · 在线音频流</span>`;
+    } else if (kind === 'image') {
+      const imageIndices = shareData.items.map((it, i) => mediaKind(it) === 'image' ? i : -1).filter(i => i >= 0);
+      const pos = imageIndices.indexOf(index);
+      const prevBtn = pos > 0 ? `<button class="btn btn-outline btn-sm" id="prevImgBtn">上一张</button>` : '';
+      const nextBtn = pos >= 0 && pos < imageIndices.length - 1 ? `<button class="btn btn-outline btn-sm" id="nextImgBtn">下一张</button>` : '';
+      bodyEl.innerHTML = `<div class="preview-stage"><img src="${url}" alt="${esc(item.name)}" /></div>`;
+      hintEl.innerHTML = `<span>图片 ${pos + 1} / ${imageIndices.length} · ${formatBytes(item.size_bytes)}</span><span style="display:flex;gap:6px">${prevBtn}${nextBtn}</span>`;
+      if (pos > 0) document.getElementById('prevImgBtn').addEventListener('click', () => openPreview(imageIndices[pos - 1]));
+      if (pos >= 0 && pos < imageIndices.length - 1) document.getElementById('nextImgBtn').addEventListener('click', () => openPreview(imageIndices[pos + 1]));
+    } else if (kind === 'text') {
+      bodyEl.innerHTML = `<div class="text-stage" id="textStage">正在加载文本内容...</div>`;
+      activeTextState = { itemId: item.id, offset: 0, text: '' };
+      await loadMoreText();
+    }
+  }
+
+  async function loadMoreText() {
+    if (!activeTextState) return;
+    const stage = document.getElementById('textStage');
+    const hintEl = document.getElementById('previewHint');
+    try {
+      const res = await fetch(itemTextUrl(activeTextState.itemId, activeTextState.offset));
+      const chunk = await res.json();
+      if (!res.ok) throw new Error(chunk.error || '读取文本失败');
+      activeTextState.text += chunk.content || '';
+      activeTextState.offset = chunk.loaded_bytes || 0;
+      stage.textContent = activeTextState.text;
+      hintEl.innerHTML = `<span>已加载 ${formatBytes(chunk.loaded_bytes)} / ${formatBytes(chunk.total_bytes)}</span>` +
+        (chunk.has_more ? `<button class="btn btn-soft btn-sm" id="loadMoreBtn">继续加载下一段</button>` : `<span>已全部加载</span>`);
+      const moreBtn = document.getElementById('loadMoreBtn');
+      if (moreBtn) moreBtn.addEventListener('click', loadMoreText);
+    } catch (e) {
+      stage.textContent = '加载失败：' + e.message;
+    }
+  }
+
+  loadShare('');
+})();
+</script>
+</body>
+</html>

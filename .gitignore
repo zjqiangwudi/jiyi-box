@@ -1,0 +1,35 @@
+# Rust
+rust/target/
+**/*.rs.bk
+
+# Generated native libraries copied into Flutter app
+app/windows/jiyi_box_ffi.dll
+app/windows/jiyi_box_ffi.dll.lib
+app/android/app/src/main/jniLibs/**/*.so
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/build/
+app/.packages
+app/android/.gradle/
+app/android/.kotlin/
+app/android/local.properties
+app/android/key.properties
+app/windows/flutter/ephemeral/
+
+# NAS runtime data & secrets
+data/
+jiyi_box_nas_data/
+deploy/data/
+deploy/.env
+fnos-deploy/
+fnos-deploy.zip
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
