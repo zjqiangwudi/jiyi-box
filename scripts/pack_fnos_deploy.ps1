@@ -170,9 +170,11 @@ Connection\PortRangeMin=51413
 Connection\UPnP=true
 WebUI\AuthSubnetWhitelist=127.0.0.1/32
 WebUI\AuthSubnetWhitelistEnabled=false
+WebUI\BanDuration=0
 WebUI\CSRFProtection=true
 WebUI\HostHeaderValidation=false
 WebUI\LocalHostAuth=true
+WebUI\MaxAuthenticationFailCount=0
 WebUI\Password_PBKDF2="@ByteArray(Sml5aUJveFFiaXRTYWx0MQ==:WYBsZfGos6emxVK5jpPwpCSWG18Pv45NpXNqH7nSwgZrP2T8SOR3/KHyKhMYchxiKTYbAap35l5KQpJQh5ulkQ==)"
 WebUI\Port=$QbitPort
 WebUI\Username=admin

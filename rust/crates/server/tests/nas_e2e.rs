@@ -1790,10 +1790,13 @@ async fn nas_server_private_vault_default_upload_strict_isolation_and_selective_
 async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
     // Simulates qBittorrent 5.2+:
     // 1. Strict CSRF check requiring Origin + Referer headers matching the target origin.
-    // 2. `/api/v2/auth/login` returns HTTP 204 No Content with `QBT_SID_8085=...` (instead of `SID=`).
+    // 2. `/api/v2/auth/login` returns HTTP 204 No Content with Base64-padded `QBT_SID_8085=...==`.
+    // 3. Verifies `setPreferences` disables WebUI IP banning (`web_ui_max_auth_fail_count: 0`).
     let added = Arc::new(Mutex::new(false));
+    let prefs_disabled_ban = Arc::new(Mutex::new(false));
     let demo_hash = "abcdef0123456789abcdef0123456789abcdef01";
 
+    let prefs_flag = prefs_disabled_ban.clone();
     let mock_qbit = Router::new()
         .route(
             "/api/v2/auth/login",
@@ -1812,7 +1815,7 @@ async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
                 let mut h = HeaderMap::new();
                 h.insert(
                     header::SET_COOKIE,
-                    HeaderValue::from_static("QBT_SID_8085=mock_v52_sid_xyz; HttpOnly; Path=/"),
+                    HeaderValue::from_static("QBT_SID_8085=mock_v52_sid_xyz==; HttpOnly; Path=/"),
                 );
                 (StatusCode::NO_CONTENT, h, "")
             }),
@@ -1824,7 +1827,7 @@ async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
                     .get(header::COOKIE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") {
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz==") {
                     return (StatusCode::FORBIDDEN, "Forbidden");
                 }
                 (StatusCode::OK, "v5.2.0")
@@ -1832,15 +1835,23 @@ async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
         )
         .route(
             "/api/v2/app/setPreferences",
-            post(|headers: HeaderMap| async move {
-                let cookie = headers
-                    .get(header::COOKIE)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("");
-                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") {
-                    return (StatusCode::FORBIDDEN, "Forbidden");
+            post(move |headers: HeaderMap, body: String| {
+                let prefs_flag = prefs_flag.clone();
+                async move {
+                    let cookie = headers
+                        .get(header::COOKIE)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz==") {
+                        return (StatusCode::FORBIDDEN, "Forbidden");
+                    }
+                    if body.contains("web_ui_max_auth_fail_count")
+                        && body.contains("web_ui_ban_duration")
+                    {
+                        *prefs_flag.lock().unwrap() = true;
+                    }
+                    (StatusCode::OK, "")
                 }
-                (StatusCode::OK, "")
             }),
         )
         .route(
@@ -1854,7 +1865,7 @@ async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
                     .get(header::ORIGIN)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") || origin.is_empty() {
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz==") || origin.is_empty() {
                     return (StatusCode::FORBIDDEN, "Forbidden");
                 }
                 *s.lock().unwrap() = true;
@@ -1872,7 +1883,7 @@ async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
                     .get(header::COOKIE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") {
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz==") {
                     return (StatusCode::FORBIDDEN, Json(json!([])));
                 }
                 if !*s.lock().unwrap() {
@@ -1946,6 +1957,7 @@ async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
     let health: Value =
         serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(health["qbit_version"], "v5.2.0");
+    assert!(*prefs_disabled_ban.lock().unwrap());
 
     // Adding magnet succeeds with cached QBT_SID_8085 cookie
     let resp = app

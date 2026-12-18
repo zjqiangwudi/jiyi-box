@@ -138,11 +138,13 @@ impl QbitBackend {
     /// - `announce_to_all_trackers` + `announce_to_all_tiers`: qBittorrent defaults to false,
     ///   which skips 70+ trackers in Tier 0 as soon as the first tracker returns 200 OK (even with 0 seeds).
     /// - `upnp`: helps open the BitTorrent listening port on home routers.
+    /// - `web_ui_max_auth_fail_count: 0` + `web_ui_ban_duration: 0`: disables qBittorrent's WebUI IP
+    ///   ban so internal Docker/LAN requests from jiyi-box-server are never locked out for 1 hour.
     async fn ensure_optimal_preferences(&self) {
         if self.prefs_tuned.load(Ordering::Relaxed) {
             return;
         }
-        let payload = r#"{"announce_to_all_trackers":true,"announce_to_all_tiers":true,"upnp":true,"utp_tcp_mixed_mode":1,"limit_utp_rate":true,"max_connec":600,"max_connec_per_torrent":200,"connection_speed":60,"enable_coalesce_read_write":true}"#;
+        let payload = r#"{"announce_to_all_trackers":true,"announce_to_all_tiers":true,"upnp":true,"utp_tcp_mixed_mode":1,"limit_utp_rate":true,"max_connec":600,"max_connec_per_torrent":200,"connection_speed":60,"enable_coalesce_read_write":true,"web_ui_max_auth_fail_count":0,"web_ui_ban_duration":0}"#;
         match self
             .post_form_authed("/api/v2/app/setPreferences", &[("json", payload)])
             .await
@@ -814,8 +816,11 @@ impl QbitBackend {
             .filter_map(|v| v.to_str().ok())
             .filter_map(|raw| {
                 let first = raw.split(';').next()?.trim();
-                if first.contains('=') && !first.ends_with('=') {
-                    Some(first.to_string())
+                let (name, value) = first.split_once('=')?;
+                let name = name.trim();
+                let value = value.trim();
+                if !name.is_empty() && !value.is_empty() {
+                    Some(format!("{name}={value}"))
                 } else {
                     None
                 }
@@ -828,7 +833,12 @@ impl QbitBackend {
             if status == StatusCode::FORBIDDEN && trimmed_body.to_ascii_lowercase().contains("banned")
             {
                 return Err(anyhow!(
-                    "qBittorrent 登录失败（HTTP 403：来源 IP 已被 qBittorrent 暂时封禁），请重启 qBittorrent 容器解除封禁并核对 QBIT_USERNAME / QBIT_PASSWORD"
+                    "qBittorrent 登录失败（HTTP 403：来源 IP 已被 qBittorrent 暂时封禁），请重启 qBittorrent 容器解除封禁，并在 qBittorrent.conf 中设置 WebUI\\MaxAuthenticationFailCount=0 关闭封禁"
+                ));
+            }
+            if status == StatusCode::UNAUTHORIZED {
+                return Err(anyhow!(
+                    "qBittorrent 登录失败（HTTP 401：用户名/密码不匹配或 CSRF 校验被拒），请核对 QBIT_USERNAME / QBIT_PASSWORD"
                 ));
             }
             let detail = if trimmed_body.is_empty() {
