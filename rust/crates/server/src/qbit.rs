@@ -14,9 +14,9 @@ use jiyi_box_core::engine::{
     DEFAULT_PUBLIC_TRACKERS, FileInfoDto, InspectResponseDto, TorrentDetailDto, TorrentSummaryDto,
     fetch_torrent_from_public_cache, inspect_from_torrent_bytes, parse_and_normalize_magnet,
 };
-use reqwest::{StatusCode, header};
+use reqwest::{StatusCode, Url, header};
 use serde::Deserialize;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex as AsyncMutex, RwLock};
 
 use crate::{config::QbitConfig, db::Database};
 
@@ -27,11 +27,14 @@ const MAX_CACHED_TORRENTS: usize = 64;
 #[derive(Clone)]
 pub struct QbitBackend {
     cfg: QbitConfig,
+    origin_header: String,
+    referer_header: String,
     downloads_dir: PathBuf,
     db: Database,
     http: reqwest::Client,
     public_http: reqwest::Client,
     sid_cookie: Arc<RwLock<Option<String>>>,
+    login_lock: Arc<AsyncMutex<()>>,
     torrent_cache: Arc<Mutex<HashMap<String, Bytes>>>,
     prefs_tuned: Arc<AtomicBool>,
 }
@@ -105,13 +108,23 @@ impl QbitBackend {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
+        let origin_header = Url::parse(&cfg.url)
+            .ok()
+            .map(|u| u.origin().ascii_serialization())
+            .filter(|o| o != "null")
+            .unwrap_or_else(|| cfg.url.trim_end_matches('/').to_string());
+        let referer_header = format!("{}/", cfg.url.trim_end_matches('/'));
+
         Self {
             cfg,
+            origin_header,
+            referer_header,
             downloads_dir,
             db,
             http,
             public_http,
             sid_cookie: Arc::new(RwLock::new(None)),
+            login_lock: Arc::new(AsyncMutex::new(())),
             torrent_cache: Arc::new(Mutex::new(HashMap::new())),
             prefs_tuned: Arc::new(AtomicBool::new(false)),
         }
@@ -767,12 +780,24 @@ impl QbitBackend {
         Ok(())
     }
 
-    async fn login(&self) -> Result<()> {
+    async fn login(&self, failed_cookie: Option<&str>) -> Result<()> {
+        let _guard = self.login_lock.lock().await;
+        // If another concurrent request already refreshed the session cookie, reuse it.
+        {
+            let current = self.sid_cookie.read().await;
+            if let Some(ref cur) = *current
+                && failed_cookie != Some(cur.as_str())
+            {
+                return Ok(());
+            }
+        }
+
         let url = format!("{}/api/v2/auth/login", self.cfg.url);
         let resp = self
             .http
             .post(&url)
-            .header(header::REFERER, &self.cfg.url)
+            .header(header::ORIGIN, &self.origin_header)
+            .header(header::REFERER, &self.referer_header)
             .form(&[
                 ("username", self.cfg.username.as_str()),
                 ("password", self.cfg.password.as_str()),
@@ -781,31 +806,59 @@ impl QbitBackend {
             .await
             .with_context(|| format!("连接 qBittorrent 登录接口失败: {url}"))?;
 
-        if !resp.status().is_success() {
-            return Err(anyhow!(
-                "qBittorrent 登录失败（HTTP {}），请检查 QBIT_USERNAME / QBIT_PASSWORD",
-                resp.status().as_u16()
-            ));
-        }
-
-        let sid = resp
+        let status = resp.status();
+        let cookies: Vec<String> = resp
             .headers()
             .get_all(header::SET_COOKIE)
             .iter()
             .filter_map(|v| v.to_str().ok())
-            .find_map(|raw| {
+            .filter_map(|raw| {
                 let first = raw.split(';').next()?.trim();
-                if first.starts_with("SID=") {
+                if first.contains('=') && !first.ends_with('=') {
                     Some(first.to_string())
                 } else {
                     None
                 }
-            });
-
+            })
+            .collect();
         let body = resp.text().await.unwrap_or_default();
-        if body.trim().eq_ignore_ascii_case("Fails.") {
-            return Err(anyhow!("qBittorrent 用户名或密码错误"));
+        let trimmed_body = body.trim();
+
+        if !status.is_success() {
+            if status == StatusCode::FORBIDDEN && trimmed_body.to_ascii_lowercase().contains("banned")
+            {
+                return Err(anyhow!(
+                    "qBittorrent 登录失败（HTTP 403：来源 IP 已被 qBittorrent 暂时封禁），请重启 qBittorrent 容器解除封禁并核对 QBIT_USERNAME / QBIT_PASSWORD"
+                ));
+            }
+            let detail = if trimmed_body.is_empty() {
+                String::new()
+            } else {
+                format!("（{trimmed_body}）")
+            };
+            return Err(anyhow!(
+                "qBittorrent 登录失败（HTTP {}）{detail}，请检查 QBIT_USERNAME / QBIT_PASSWORD 或重启 qBittorrent 容器",
+                status.as_u16()
+            ));
         }
+
+        if trimmed_body.eq_ignore_ascii_case("Fails.") {
+            return Err(anyhow!("qBittorrent 用户名或密码错误，请核对 QBIT_USERNAME / QBIT_PASSWORD"));
+        }
+
+        // qBittorrent <= 5.1 uses `SID=...` (200 OK "Ok.");
+        // qBittorrent >= 5.2 uses `QBT_SID_<port>=...` (204 No Content).
+        let sid = cookies
+            .iter()
+            .find(|c| c.starts_with("QBT_SID_") || c.starts_with("SID="))
+            .cloned()
+            .or_else(|| {
+                if cookies.is_empty() {
+                    None
+                } else {
+                    Some(cookies.join("; "))
+                }
+            });
 
         if let Some(cookie) = sid {
             let mut guard = self.sid_cookie.write().await;
@@ -817,21 +870,29 @@ impl QbitBackend {
     async fn get_authed(&self, path: &str, query: &[(&str, &str)]) -> Result<reqwest::Response> {
         let url = format!("{}{}", self.cfg.url, path);
         for attempt in 0..2 {
-            let mut req = self.http.get(&url).query(query);
-            if let Some(cookie) = self.sid_cookie.read().await.as_deref() {
+            let cookie_snap = self.sid_cookie.read().await.clone();
+            let mut req = self
+                .http
+                .get(&url)
+                .header(header::ORIGIN, &self.origin_header)
+                .header(header::REFERER, &self.referer_header)
+                .query(query);
+            if let Some(ref cookie) = cookie_snap {
                 req = req.header(header::COOKIE, cookie);
             }
             let resp = req
                 .send()
                 .await
                 .with_context(|| format!("请求 qBittorrent 失败: {url}"))?;
-            if resp.status() == StatusCode::FORBIDDEN && attempt == 0 {
-                self.login().await?;
+            if (resp.status() == StatusCode::FORBIDDEN || resp.status() == StatusCode::UNAUTHORIZED)
+                && attempt == 0
+            {
+                self.login(cookie_snap.as_deref()).await?;
                 continue;
             }
             return Ok(resp);
         }
-        Err(anyhow!("qBittorrent 鉴权失败，请检查账号密码或内网免密配置"))
+        Err(anyhow!("qBittorrent 鉴权失败，请检查账号密码或重启 qBittorrent 容器"))
     }
 
     async fn post_form_authed(
@@ -841,25 +902,29 @@ impl QbitBackend {
     ) -> Result<reqwest::Response> {
         let url = format!("{}{}", self.cfg.url, path);
         for attempt in 0..2 {
+            let cookie_snap = self.sid_cookie.read().await.clone();
             let mut req = self
                 .http
                 .post(&url)
-                .header(header::REFERER, &self.cfg.url)
+                .header(header::ORIGIN, &self.origin_header)
+                .header(header::REFERER, &self.referer_header)
                 .form(form);
-            if let Some(cookie) = self.sid_cookie.read().await.as_deref() {
+            if let Some(ref cookie) = cookie_snap {
                 req = req.header(header::COOKIE, cookie);
             }
             let resp = req
                 .send()
                 .await
                 .with_context(|| format!("请求 qBittorrent 失败: {url}"))?;
-            if resp.status() == StatusCode::FORBIDDEN && attempt == 0 {
-                self.login().await?;
+            if (resp.status() == StatusCode::FORBIDDEN || resp.status() == StatusCode::UNAUTHORIZED)
+                && attempt == 0
+            {
+                self.login(cookie_snap.as_deref()).await?;
                 continue;
             }
             return Ok(resp);
         }
-        Err(anyhow!("qBittorrent 鉴权失败，请检查账号密码或内网免密配置"))
+        Err(anyhow!("qBittorrent 鉴权失败，请检查账号密码或重启 qBittorrent 容器"))
     }
 
     async fn post_raw_authed(
@@ -870,26 +935,30 @@ impl QbitBackend {
     ) -> Result<reqwest::Response> {
         let url = format!("{}{}", self.cfg.url, path);
         for attempt in 0..2 {
+            let cookie_snap = self.sid_cookie.read().await.clone();
             let mut req = self
                 .http
                 .post(&url)
-                .header(header::REFERER, &self.cfg.url)
+                .header(header::ORIGIN, &self.origin_header)
+                .header(header::REFERER, &self.referer_header)
                 .header(header::CONTENT_TYPE, content_type)
                 .body(body.clone());
-            if let Some(cookie) = self.sid_cookie.read().await.as_deref() {
+            if let Some(ref cookie) = cookie_snap {
                 req = req.header(header::COOKIE, cookie);
             }
             let resp = req
                 .send()
                 .await
                 .with_context(|| format!("上传种子到 qBittorrent 失败: {url}"))?;
-            if resp.status() == StatusCode::FORBIDDEN && attempt == 0 {
-                self.login().await?;
+            if (resp.status() == StatusCode::FORBIDDEN || resp.status() == StatusCode::UNAUTHORIZED)
+                && attempt == 0
+            {
+                self.login(cookie_snap.as_deref()).await?;
                 continue;
             }
             return Ok(resp);
         }
-        Err(anyhow!("qBittorrent 鉴权失败"))
+        Err(anyhow!("qBittorrent 鉴权失败，请检查账号密码或重启 qBittorrent 容器"))
     }
 
     fn get_cached_torrent(&self, info_hash_lower: &str) -> Option<Bytes> {

@@ -1785,3 +1785,188 @@ async fn nas_server_private_vault_default_upload_strict_isolation_and_selective_
     jiyi_task.abort();
     let _ = tokio::fs::remove_dir_all(&base).await;
 }
+
+#[tokio::test]
+async fn nas_server_qbittorrent_v52_cookie_and_csrf_e2e() {
+    // Simulates qBittorrent 5.2+:
+    // 1. Strict CSRF check requiring Origin + Referer headers matching the target origin.
+    // 2. `/api/v2/auth/login` returns HTTP 204 No Content with `QBT_SID_8085=...` (instead of `SID=`).
+    let added = Arc::new(Mutex::new(false));
+    let demo_hash = "abcdef0123456789abcdef0123456789abcdef01";
+
+    let mock_qbit = Router::new()
+        .route(
+            "/api/v2/auth/login",
+            post(|headers: HeaderMap| async move {
+                let origin = headers
+                    .get(header::ORIGIN)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                let referer = headers
+                    .get(header::REFERER)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if !origin.starts_with("http://127.0.0.1:") || !referer.ends_with('/') {
+                    return (StatusCode::FORBIDDEN, HeaderMap::new(), "Forbidden");
+                }
+                let mut h = HeaderMap::new();
+                h.insert(
+                    header::SET_COOKIE,
+                    HeaderValue::from_static("QBT_SID_8085=mock_v52_sid_xyz; HttpOnly; Path=/"),
+                );
+                (StatusCode::NO_CONTENT, h, "")
+            }),
+        )
+        .route(
+            "/api/v2/app/version",
+            get(|headers: HeaderMap| async move {
+                let cookie = headers
+                    .get(header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") {
+                    return (StatusCode::FORBIDDEN, "Forbidden");
+                }
+                (StatusCode::OK, "v5.2.0")
+            }),
+        )
+        .route(
+            "/api/v2/app/setPreferences",
+            post(|headers: HeaderMap| async move {
+                let cookie = headers
+                    .get(header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") {
+                    return (StatusCode::FORBIDDEN, "Forbidden");
+                }
+                (StatusCode::OK, "")
+            }),
+        )
+        .route(
+            "/api/v2/torrents/add",
+            post(|State(s): State<Arc<Mutex<bool>>>, headers: HeaderMap| async move {
+                let cookie = headers
+                    .get(header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                let origin = headers
+                    .get(header::ORIGIN)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") || origin.is_empty() {
+                    return (StatusCode::FORBIDDEN, "Forbidden");
+                }
+                *s.lock().unwrap() = true;
+                (StatusCode::OK, "Ok.")
+            }),
+        )
+        .route(
+            "/api/v2/torrents/addTrackers",
+            post(|| async { (StatusCode::OK, "") }),
+        )
+        .route(
+            "/api/v2/torrents/info",
+            get(move |State(s): State<Arc<Mutex<bool>>>, headers: HeaderMap| async move {
+                let cookie = headers
+                    .get(header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if !cookie.contains("QBT_SID_8085=mock_v52_sid_xyz") {
+                    return (StatusCode::FORBIDDEN, Json(json!([])));
+                }
+                if !*s.lock().unwrap() {
+                    return (StatusCode::OK, Json(json!([])));
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!([{
+                        "hash": demo_hash,
+                        "name": "Qbit52Movie",
+                        "state": "downloading",
+                        "progress": 0.25,
+                        "size": 2000,
+                        "completed": 500,
+                        "save_path": "/downloads",
+                        "content_path": "/downloads/Qbit52Movie"
+                    }])),
+                )
+            }),
+        )
+        .route(
+            "/api/v2/torrents/files",
+            get(|| async { Json(json!([])) }),
+        )
+        .with_state(added.clone());
+
+    let qb_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let qb_port = qb_listener.local_addr().unwrap().port();
+    let qb_task = tokio::spawn(async move {
+        let _ = axum::serve(qb_listener, mock_qbit).await;
+    });
+
+    let base = std::env::temp_dir().join(format!(
+        "jiyi_box_qbit52_e2e_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    ));
+    let token = "qbit52_tok";
+    let cfg = ServerConfig {
+        host: "127.0.0.1".to_string(),
+        port: 0,
+        data_dir: base.clone(),
+        access_token: token.to_string(),
+        token_generated: false,
+        jiyi_auth_url: None,
+        qbit: Some(QbitConfig {
+            url: format!("http://127.0.0.1:{qb_port}"),
+            username: "admin".to_string(),
+            password: "jiyibox123".to_string(),
+            download_path: Some("/downloads".to_string()),
+        }),
+        trust_proxy_headers: false,
+        upload_ttl_secs: DEFAULT_UPLOAD_TTL_SECS,
+    };
+    let (app, backend) = build_server_router(&cfg).await.unwrap();
+
+    // Health negotiates login with Origin/Referer and parses QBT_SID_8085 cookie from HTTP 204
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let health: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(health["qbit_version"], "v5.2.0");
+
+    // Adding magnet succeeds with cached QBT_SID_8085 cookie
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/torrents")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "magnet": format!("magnet:?xt=urn:btih:{demo_hash}") }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(*added.lock().unwrap());
+
+    backend.stop().await;
+    qb_task.abort();
+    let _ = tokio::fs::remove_dir_all(&base).await;
+}
